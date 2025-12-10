@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Semáforo del Empeoramiento IC</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- React & ReactDOM -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    
+    <!-- Babel (para entender JSX) -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+    <style>
+        /* Animaciones personalizadas adicionales si fueran necesarias */
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+    </style>
+</head>
+<body class="bg-gray-50">
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useRef } = React;
+
+        // --- ICONOS SVG INCRUSTADOS (Para no depender de librerías externas en este archivo único) ---
+        const AlertTriangle = ({ className, size = 24 }) => (
+            <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+        );
+        const CheckCircle = ({ className, size = 24 }) => (
+            <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+        );
+        const Activity = ({ className, size = 24 }) => (
+            <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+        );
+        const FileText = ({ className, size = 24 }) => (
+            <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/><line x1="16" x2="8" y1="13" y2="13"/><line x1="16" x2="8" y1="17" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
+        );
+        const Copy = ({ className, size = 24 }) => (
+            <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+        );
+        const Info = ({ className, size = 24 }) => (
+            <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
+        );
+        const HeartPulse = ({ className, size = 24 }) => (
+            <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/><path d="M3.22 12H9.5l.5-1 2 4.5 2-7 1.5 3.5h5.27"/></svg>
+        );
+        const ShieldCheck = ({ className, size = 24 }) => (
+            <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/><path d="m9 12 2 2 4-4"/></svg>
+        );
+        const ArrowDown = ({ className, size = 24 }) => (
+            <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></svg>
+        );
+
+        // --- COMPONENTE PRINCIPAL ---
+        const SemaforoIC = () => {
+          // State for Red Zone (Worsening Events)
+          const [redZone, setRedZone] = useState({
+            increasedDose: false,
+            newDiuretic: false,
+            ivDiuretic: false,
+            admission: false
+          });
+
+          // State for Green Zone (Safety)
+          const [greenZone, setGreenZone] = useState({
+            bpSafe: false, // TAS >= 100
+            egfrSafe: false, // eGFR >= 15
+            noInteractions: false // No GC stimulators
+          });
+
+          // State for Action Zone (Strategy)
+          const [selectedStrategy, setSelectedStrategy] = useState(null); // 'A' or 'B'
+          
+          // Computed states
+          const isRedZoneActive = Object.values(redZone).some(val => val);
+          const isGreenZoneSafe = Object.values(greenZone).every(val => val);
+          
+          // Refs for scrolling
+          const greenRef = useRef(null);
+          const actionRef = useRef(null);
+          const noteRef = useRef(null);
+
+          // Auto-scroll logic
+          useEffect(() => {
+            if (isRedZoneActive && greenRef.current) {
+              setTimeout(() => greenRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100);
+            }
+          }, [isRedZoneActive]);
+
+          useEffect(() => {
+            if (isGreenZoneSafe && actionRef.current) {
+              setTimeout(() => actionRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100);
+            }
+          }, [isGreenZoneSafe]);
+
+          useEffect(() => {
+            if (selectedStrategy && noteRef.current) {
+              setTimeout(() => noteRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' }), 100);
+            }
+          }, [selectedStrategy]);
+
+          // Generate Clinical Note
+          const generateNote = () => {
+            const reasons = [];
+            if (redZone.increasedDose || redZone.newDiuretic) reasons.push("necesidad de intensificación diurética oral");
+            if (redZone.ivDiuretic) reasons.push("requerimiento de diuréticos IV recientes");
+            if (redZone.admission) reasons.push("ingreso hospitalario reciente por IC");
+            
+            // Default placeholder matching the image if no reasons selected
+            const reasonText = reasons.length > 0 
+              ? reasons.join(" / ") 
+              : "[necesidad de intensificación diurética / ingreso reciente]";
+            
+            let strategyText = "";
+            if (selectedStrategy === 'A') strategyText = " Se opta por estrategia PRUDENTE (2.5 mg) por perfil de fragilidad/TAS limítrofe.";
+            if (selectedStrategy === 'B') strategyText = " Se opta por estrategia PROACTIVA (5 mg) según protocolo VELOCITY por estabilidad hemodinámica.";
+
+            return `Paciente con IC-FEr que presenta evento de empeoramiento de insuficiencia cardíaca objetivado por ${reasonText}.\nSe inicia Vericiguat para reducir el riesgo de mortalidad y reingreso, dado perfil hemodinámico y renal compatible.${strategyText}`;
+          };
+
+          const copyToClipboard = () => {
+            const note = generateNote();
+            navigator.clipboard.writeText(note).then(() => {
+              alert("Texto copiado al portapapeles");
+            }).catch(err => {
+              // Fallback para navegadores antiguos o contextos inseguros
+              const textArea = document.createElement("textarea");
+              textArea.value = note;
+              document.body.appendChild(textArea);
+              textArea.select();
+              try {
+                document.execCommand('copy');
+                alert("Texto copiado al portapapeles");
+              } catch (err) {
+                console.error('Error al copiar', err);
+              }
+              document.body.removeChild(textArea);
+            });
+          };
+
+          const resetForm = () => {
+            setRedZone({ increasedDose: false, newDiuretic: false, ivDiuretic: false, admission: false });
+            setGreenZone({ bpSafe: false, egfrSafe: false, noInteractions: false });
+            setSelectedStrategy(null);
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          };
+
+          return (
+            <div className="min-h-screen bg-gray-50 font-sans text-gray-800 pb-24">
+              {/* Header */}
+              <header className="bg-slate-900 text-white p-6 shadow-lg sticky top-0 z-50">
+                <div className="max-w-4xl mx-auto flex flex-col md:flex-row items-center justify-between gap-4">
+                  <div className="flex items-center gap-3">
+                    <div className="bg-red-600 p-2 rounded-full animate-pulse">
+                      <AlertTriangle className="w-6 h-6 text-white" />
+                    </div>
+                    <div>
+                      <h1 className="text-2xl font-bold tracking-tight">SEMÁFORO DEL EMPEORAMIENTO (IC-FEr)</h1>
+                      <p className="text-red-200 text-sm font-medium italic">"Si tocas el diurético, activas la alarma."</p>
+                    </div>
+                  </div>
+                  <button 
+                    onClick={resetForm}
+                    className="text-xs bg-slate-700 hover:bg-slate-600 px-3 py-1 rounded transition-colors"
+                  >
+                    Reiniciar
+                  </button>
+                </div>
+              </header>
+
+              <main className="max-w-4xl mx-auto p-4 space-y-6">
+                
+                {/* ZONA ROJA */}
+                <section className={`rounded-xl overflow-hidden border-2 shadow-sm transition-all duration-300 ${isRedZoneActive ? 'border-red-600 ring-2 ring-red-100' : 'border-gray-200'}`}>
+                  <div className="bg-gradient-to-r from-red-700 to-red-800 p-4 text-white flex items-center gap-2">
+                    <div className="w-4 h-4 rounded-full bg-red-400 shadow-[0_0_10px_rgba(248,113,113,0.8)]"></div>
+                    <h2 className="font-bold text-lg">ZONA ROJA: ¿HAY EVENTO DE EMPEORAMIENTO?</h2>
+                  </div>
+                  
+                  <div className="p-6 bg-white space-y-6">
+                    <p className="text-gray-600 text-sm font-medium border-l-4 border-red-500 pl-3">
+                      Basta <span className="text-red-600 font-bold">UNA</span> respuesta SÍ para activar la alerta.
+                    </p>
+
+                    <div className="grid md:grid-cols-2 gap-6">
+                      <div className="space-y-3">
+                        <div className="flex items-center gap-2 text-amber-700 font-semibold text-sm mb-2">
+                          <AlertTriangle size={16} /> EL EVENTO SILENCIOSO
+                        </div>
+                        <label className="flex items-start gap-3 p-3 rounded-lg border border-gray-100 hover:bg-red-50 cursor-pointer transition-colors">
+                          <input 
+                            type="checkbox" 
+                            className="mt-1 w-5 h-5 text-red-600 rounded focus:ring-red-500"
+                            checked={redZone.increasedDose}
+                            onChange={(e) => setRedZone({...redZone, increasedDose: e.target.checked})}
+                          />
+                          <span className="text-sm">¿Ha necesitado aumentar dosis de diurético oral hoy?</span>
+                        </label>
+                        <label className="flex items-start gap-3 p-3 rounded-lg border border-gray-100 hover:bg-red-50 cursor-pointer transition-colors">
+                          <input 
+                            type="checkbox" 
+                            className="mt-1 w-5 h-5 text-red-600 rounded focus:ring-red-500"
+                            checked={redZone.newDiuretic}
+                            onChange={(e) => setRedZone({...redZone, newDiuretic: e.target.checked})}
+                          />
+                          <span className="text-sm">¿Ha prescrito diurético nuevo (ej. tiazida) por congestión?</span>
+                        </label>
+                      </div>
+
+                      <div className="space-y-3">
+                        <div className="flex items-center gap-2 text-amber-700 font-semibold text-sm mb-2">
+                          <AlertTriangle size={16} /> EL EVENTO VISIBLE
+                        </div>
+                        <label className="flex items-start gap-3 p-3 rounded-lg border border-gray-100 hover:bg-red-50 cursor-pointer transition-colors">
+                          <input 
+                            type="checkbox" 
+                            className="mt-1 w-5 h-5 text-red-600 rounded focus:ring-red-500"
+                            checked={redZone.ivDiuretic}
+                            onChange={(e) => setRedZone({...redZone, ivDiuretic: e.target.checked})}
+                          />
+                          <span className="text-sm">¿Ha requerido diuréticos IV (urgencias/H.Día) en últimos 3 meses?</span>
+                        </label>
+                        <label className="flex items-start gap-3 p-3 rounded-lg border border-gray-100 hover:bg-red-50 cursor-pointer transition-colors">
+                          <input 
+                            type="checkbox" 
+                            className="mt-1 w-5 h-5 text-red-600 rounded focus:ring-red-500"
+                            checked={redZone.admission}
+                            onChange={(e) => setRedZone({...redZone, admission: e.target.checked})}
+                          />
+                          <span className="text-sm">¿Ha tenido un ingreso hospitalario por IC en últimos 6 meses?</span>
+                        </label>
+                      </div>
+                    </div>
+
+                    {isRedZoneActive && (
+                       <div className="mt-4 p-4 bg-red-50 text-red-800 rounded-lg flex gap-3 border border-red-200 animate-in fade-in slide-in-from-top-2">
+                         <Info className="shrink-0" />
+                         <div>
+                           <p className="font-bold text-sm">¡ALERTA ACTIVADA!</p>
+                           <p className="text-xs mt-1">Este gesto aumenta la mortalidad (RR 1.69) tanto como un ingreso. El paciente NO está estable. Está en fase de empeoramiento. Pase a la Zona Verde.</p>
+                         </div>
+                       </div>
+                    )}
+                  </div>
+                </section>
+
+                {/* Arrow Connector */}
+                <div className="flex justify-center -my-2 relative z-10">
+                  <ArrowDown className={`w-8 h-8 transition-colors ${isRedZoneActive ? 'text-green-600 animate-bounce' : 'text-gray-300'}`} />
+                </div>
+
+                {/* ZONA VERDE */}
+                <section ref={greenRef} className={`rounded-xl overflow-hidden border-2 shadow-sm transition-all duration-500 ${!isRedZoneActive ? 'opacity-50 grayscale pointer-events-none' : 'opacity-100'} ${isGreenZoneSafe ? 'border-green-500 ring-2 ring-green-100' : 'border-gray-200'}`}>
+                  <div className="bg-gradient-to-r from-green-600 to-green-700 p-4 text-white flex items-center gap-2">
+                    <div className={`w-4 h-4 rounded-full shadow-[0_0_10px_rgba(74,222,128,0.8)] ${isGreenZoneSafe ? 'bg-green-300' : 'bg-green-800'}`}></div>
+                    <h2 className="font-bold text-lg">ZONA VERDE: CRITERIOS DE SEGURIDAD</h2>
+                  </div>
+
+                  <div className="p-6 bg-white space-y-6">
+                    <p className="text-gray-600 text-sm font-medium mb-4">Verifique criterios rápidos para iniciar Vericiguat:</p>
+                    
+                    <div className="grid md:grid-cols-3 gap-4">
+                       {/* Check 1 */}
+                       <label className={`flex flex-col p-4 rounded-lg border-2 cursor-pointer transition-all ${greenZone.bpSafe ? 'border-green-500 bg-green-50' : 'border-gray-200 hover:border-green-200'}`}>
+                         <div className="flex items-center justify-between mb-2">
+                           <HeartPulse className={greenZone.bpSafe ? "text-green-600" : "text-gray-400"} />
+                           <input 
+                              type="checkbox" 
+                              className="w-5 h-5 text-green-600 rounded focus:ring-green-500"
+                              checked={greenZone.bpSafe}
+                              onChange={(e) => setGreenZone({...greenZone, bpSafe: e.target.checked})}
+                            />
+                         </div>
+                         <span className="font-bold text-gray-800">Tensión Arterial</span>
+                         <span className="text-xs text-gray-500 mt-1">¿TAS ≥ 100 mmHg?</span>
+                       </label>
+
+                       {/* Check 2 */}
+                       <label className={`flex flex-col p-4 rounded-lg border-2 cursor-pointer transition-all ${greenZone.egfrSafe ? 'border-green-500 bg-green-50' : 'border-gray-200 hover:border-green-200'}`}>
+                         <div className="flex items-center justify-between mb-2">
+                           <Activity className={greenZone.egfrSafe ? "text-green-600" : "text-gray-400"} />
+                           <input 
+                              type="checkbox" 
+                              className="w-5 h-5 text-green-600 rounded focus:ring-green-500"
+                              checked={greenZone.egfrSafe}
+                              onChange={(e) => setGreenZone({...greenZone, egfrSafe: e.target.checked})}
+                            />
+                         </div>
+                         <span className="font-bold text-gray-800">Función Renal</span>
+                         <span className="text-xs text-gray-500 mt-1">¿eGFR ≥ 15 mL/min?</span>
+                         <span className="text-[10px] text-green-700 font-medium mt-1">(Apto en diálisis)</span>
+                       </label>
+
+                       {/* Check 3 */}
+                       <label className={`flex flex-col p-4 rounded-lg border-2 cursor-pointer transition-all ${greenZone.noInteractions ? 'border-green-500 bg-green-50' : 'border-gray-200 hover:border-green-200'}`}>
+                         <div className="flex items-center justify-between mb-2">
+                           <ShieldCheck className={greenZone.noInteractions ? "text-green-600" : "text-gray-400"} />
+                           <input 
+                              type="checkbox" 
+                              className="w-5 h-5 text-green-600 rounded focus:ring-green-500"
+                              checked={greenZone.noInteractions}
+                              onChange={(e) => setGreenZone({...greenZone, noInteractions: e.target.checked})}
+                            />
+                         </div>
+                         <span className="font-bold text-gray-800">Interacciones</span>
+                         <span className="text-xs text-gray-500 mt-1">¿NO toma estimuladores de GCs (riociguat)?</span>
+                       </label>
+                    </div>
+
+                    <div className="bg-slate-800 text-slate-200 text-xs p-3 rounded-md flex items-start gap-2">
+                      <span className="text-yellow-400 text-lg">💡</span>
+                      <p className="mt-1"><span className="text-yellow-400 font-bold">PRO-TIP:</span> NO necesita mirar el Potasio (Neutro). NO necesita esperar a la creatinina (Neutro). Si cumple criterios VERDES, el paciente es candidato inmediato.</p>
+                    </div>
+                  </div>
+                </section>
+
+                {/* Arrow Connector */}
+                <div className="flex justify-center -my-2 relative z-10">
+                  <ArrowDown className={`w-8 h-8 transition-colors ${isGreenZoneSafe ? 'text-blue-600 animate-bounce' : 'text-gray-300'}`} />
+                </div>
+
+                {/* ZONA ACCIÓN */}
+                <section ref={actionRef} className={`rounded-xl overflow-hidden border-2 shadow-sm transition-all duration-500 ${!isGreenZoneSafe ? 'opacity-50 grayscale pointer-events-none' : 'opacity-100'} ${selectedStrategy ? 'border-blue-500 ring-2 ring-blue-100' : 'border-gray-200'}`}>
+                  <div className="bg-gradient-to-r from-blue-600 to-blue-700 p-4 text-white flex items-center gap-2">
+                     <div className="text-xl">🚀</div>
+                     <h2 className="font-bold text-lg">ZONA ACCIÓN: ESTRATEGIA DE INICIO</h2>
+                  </div>
+
+                  <div className="p-6 bg-white">
+                    <p className="text-center text-sm font-medium text-blue-800 mb-6 uppercase tracking-wider">Rompa la inercia con el protocolo VELOCITY</p>
+                    
+                    <div className="grid md:grid-cols-2 gap-6">
+                      {/* Option A */}
+                      <button 
+                        onClick={() => setSelectedStrategy('A')}
+                        className={`relative p-6 rounded-xl border-2 text-left transition-all hover:shadow-lg ${selectedStrategy === 'A' ? 'border-blue-600 bg-blue-50' : 'border-gray-200 hover:border-blue-200'}`}
+                      >
+                        {selectedStrategy === 'A' && <div className="absolute top-3 right-3 text-blue-600"><CheckCircle size={20} /></div>}
+                        <div className="text-sm font-bold text-slate-500 mb-1">OPCIÓN A (Prudente)</div>
+                        <div className="text-2xl font-bold text-blue-900 mb-2">2.5 mg / día</div>
+                        <div className="text-xs text-gray-600 bg-white p-2 rounded border border-gray-100 shadow-sm">
+                          <strong>Perfil:</strong> Anciano frágil, TAS limítrofe (100-110 mmHg).
+                        </div>
+                      </button>
+
+                      {/* Option B */}
+                      <button 
+                        onClick={() => setSelectedStrategy('B')}
+                        className={`relative p-6 rounded-xl border-2 text-left transition-all hover:shadow-lg ${selectedStrategy === 'B' ? 'border-blue-600 bg-blue-50' : 'border-gray-200 hover:border-blue-200'}`}
+                      >
+                         {selectedStrategy === 'B' && <div className="absolute top-3 right-3 text-blue-600"><CheckCircle size={20} /></div>}
+                        <div className="text-sm font-bold text-slate-500 mb-1">OPCIÓN B (Proactiva)</div>
+                        <div className="text-2xl font-bold text-blue-900 mb-2">5 mg / día</div>
+                        <div className="text-xs text-gray-600 bg-white p-2 rounded border border-gray-100 shadow-sm">
+                          <strong>Perfil:</strong> TAS &gt; 110 mmHg y volumen estable tras ajuste.
+                          <br/><span className="text-blue-600 font-semibold">Ventaja:</span> Reduce visitas de titulación a la mitad.
+                        </div>
+                      </button>
+                    </div>
+                  </div>
+                </section>
+
+                {/* CLINICAL NOTE GENERATOR - ALWAYS VISIBLE */}
+                <section ref={noteRef} className="rounded-xl overflow-hidden shadow-xl border border-slate-700 bg-slate-900 text-slate-300">
+                    <div className="p-4 border-b border-slate-700 flex flex-col sm:flex-row justify-between items-center bg-slate-800 gap-3">
+                       <div className="flex items-center gap-2">
+                         <FileText size={18} className="text-blue-400" />
+                         <span className="font-bold text-white text-sm">FRASE DE CIERRE PARA LA HISTORIA CLÍNICA</span>
+                       </div>
+                       <button 
+                        onClick={copyToClipboard}
+                        className="flex items-center gap-2 bg-blue-600 hover:bg-blue-500 text-white text-xs px-3 py-1.5 rounded transition-colors"
+                       >
+                         <Copy size={14} /> Copiar Texto
+                       </button>
+                    </div>
+                    <div className="p-6 font-mono text-sm leading-relaxed text-slate-300 bg-slate-900/50">
+                      {generateNote()}
+                    </div>
+                    <div className="px-6 pb-4 text-[10px] text-slate-500 italic">
+                       * El texto entre corchetes [...] se actualizará automáticamente según la selección en la Zona Roja.
+                    </div>
+                </section>
+
+              </main>
+              
+              <footer className="max-w-4xl mx-auto mt-6 px-4 text-center text-gray-400 text-xs pb-8">
+                <p>Herramienta de ayuda a la decisión clínica basada en el protocolo SEMÁFORO DEL EMPEORAMIENTO (IC-FEr).</p>
+              </footer>
+            </div>
+          );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<SemaforoIC />);
+    </script>
+</body>
+</html>
